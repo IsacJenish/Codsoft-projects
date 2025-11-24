@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Persistent Alarm Clock</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <!-- Load Phosphor Icons -->
+    <script src="https://unpkg.com/phosphor-icons"></script>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --secondary: #1f2937;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #030712;
+            color: #f9fafb;
+        }
+        /* Custom scrollbar for better look in dark mode */
+        .alarm-list-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        .alarm-list-container::-webkit-scrollbar-thumb {
+            background-color: var(--primary);
+            border-radius: 4px;
+        }
+        .alarm-list-container::-webkit-scrollbar-track {
+            background-color: var(--secondary);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-start justify-center p-4 sm:p-8">
+
+    <div id="main-container" class="w-full max-w-lg bg-gray-800 p-6 sm:p-8 rounded-2xl shadow-2xl transition-all duration-300">
+        <!-- Header -->
+        <header class="text-center mb-6">
+            <h1 class="text-3xl font-extrabold text-white flex items-center justify-center">
+                <i class="ph-clock-user ph-bold mr-2 text-primary"></i> Time Keeper
+            </h1>
+        </header>
+
+        <!-- Home Screen: Current Time & Date -->
+        <div class="mb-8 p-6 bg-gray-700 rounded-xl shadow-inner">
+            <div id="current-time" class="text-6xl sm:text-7xl font-light text-center text-primary tracking-tight">--:--</div>
+            <div id="current-date" class="text-lg text-gray-400 text-center mt-2">--/--/----</div>
+        </div>
+
+        <!-- Add New Alarm Button -->
+        <button id="add-alarm-btn" class="w-full py-3 mb-6 bg-primary hover:bg-indigo-600 text-white font-semibold rounded-xl shadow-lg transition-all duration-200 focus:outline-none focus:ring-4 focus:ring-indigo-500/50">
+            <i class="ph-alarm ph-bold mr-2"></i> Set New Alarm
+        </button>
+
+        <!-- Alarm Management Section -->
+        <h2 class="text-xl font-bold mb-4 text-white">Set Alarms</h2>
+        <div id="alarm-list-container" class="alarm-list-container h-64 overflow-y-auto bg-gray-700 p-4 rounded-xl mb-6">
+            <!-- Alarms will be injected here -->
+            <p id="loading-msg" class="text-gray-400 text-center pt-8">Loading alarms...</p>
+        </div>
+    </div>
+
+    <!-- Modals -->
+
+    <!-- 1. Set Alarm Modal -->
+    <div id="set-alarm-modal" class="hidden fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 z-50">
+        <div class="bg-gray-800 p-6 w-full max-w-sm rounded-xl shadow-2xl">
+            <h3 class="text-2xl font-bold mb-4 text-white">Set New Alarm</h3>
+            <div class="mb-4">
+                <label for="alarm-time-input" class="block text-sm font-medium text-gray-300 mb-1">Time</label>
+                <input type="time" id="alarm-time-input" class="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg text-white text-lg focus:ring-primary focus:border-primary" value="08:00">
+            </div>
+            <div class="mb-6">
+                <label for="alarm-tone-select" class="block text-sm font-medium text-gray-300 mb-1">Tone</label>
+                <select id="alarm-tone-select" class="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg text-white text-lg focus:ring-primary focus:border-primary">
+                    <option value="beep">Standard Beep</option>
+                    <option value="chime">Gentle Chime</option>
+                    <option value="bell">Digital Bell</option>
+                </select>
+            </div>
+            <div class="flex justify-end space-x-3">
+                <button id="cancel-set-alarm-btn" class="px-4 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg font-medium transition duration-200">Cancel</button>
+                <button id="save-alarm-btn" class="px-4 py-2 bg-primary hover:bg-indigo-600 text-white rounded-lg font-medium transition duration-200">Save Alarm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Alarm Ringing Modal (for snooze/dismiss) -->
+    <div id="ringing-modal" class="hidden fixed inset-0 bg-red-900 bg-opacity-90 flex items-center justify-center p-4 z-50">
+        <div class="bg-gray-900 p-8 w-full max-w-md rounded-2xl shadow-2xl text-center border-4 border-red-500 animate-pulse">
+            <i class="ph-bell-ringing ph-fill text-6xl text-red-500 mb-4"></i>
+            <h3 class="text-3xl font-extrabold text-white mb-2">ALARM RINGING!</h3>
+            <p id="ringing-time-display" class="text-5xl font-light text-red-400 mb-6">--:--</p>
+            <div class="flex justify-center space-x-4">
+                <button id="snooze-btn" class="flex items-center px-6 py-3 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold rounded-xl shadow-lg transition duration-200 transform hover:scale-105">
+                    <i class="ph-timer ph-bold mr-2"></i> Snooze (5m)
+                </button>
+                <button id="dismiss-btn" class="flex items-center px-6 py-3 bg-red-500 hover:bg-red-600 text-white font-bold rounded-xl shadow-lg transition duration-200 transform hover:scale-105">
+                    <i class="ph-x-circle ph-bold mr-2"></i> Dismiss
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audio Player -->
+    <audio id="alarm-audio" loop></audio>
+
+    <!-- Firebase Imports and Setup -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, addDoc, setDoc, onSnapshot, collection, query, updateDoc, deleteDoc, getDocs, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Set Firebase logging level to Debug (optional, but good for development)
+        setLogLevel('Debug');
+
+        // --- GLOBAL VARIABLES (Provided by Canvas Environment) ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-alarm-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId = null;
+        let alarms = [];
+        let ringingAlarmId = null;
+        let isAuthReady = false;
+
+        // UI Elements
+        const currentTimeDisplay = document.getElementById('current-time');
+        const currentDateDisplay = document.getElementById('current-date');
+        const alarmListContainer = document.getElementById('alarm-list-container');
+        const loadingMsg = document.getElementById('loading-msg');
+        const addAlarmBtn = document.getElementById('add-alarm-btn');
+        const setAlarmModal = document.getElementById('set-alarm-modal');
+        const saveAlarmBtn = document.getElementById('save-alarm-btn');
+        const cancelSetAlarmBtn = document.getElementById('cancel-set-alarm-btn');
+        const alarmTimeInput = document.getElementById('alarm-time-input');
+        const alarmToneSelect = document.getElementById('alarm-tone-select');
+        const ringingModal = document.getElementById('ringing-modal');
+        const ringingTimeDisplay = document.getElementById('ringing-time-display');
+        const snoozeBtn = document.getElementById('snooze-btn');
+        const dismissBtn = document.getElementById('dismiss-btn');
+        const alarmAudio = document.getElementById('alarm-audio');
+
+
+        // --- FIREBASE INITIALIZATION AND AUTHENTICATION ---
+
+        async function initializeFirebase() {
+            if (!firebaseConfig) {
+                console.error("Firebase config is missing. Running in non-persistent mode.");
+                // Update status and disable alarm setting
+                isAuthReady = true;
+                
+                // Style the warning message prominently
+                loadingMsg.innerHTML = '<div class="p-4 bg-red-800/30 border border-red-500 rounded-lg text-sm flex items-center justify-center"><i class="ph-warning-octagon ph-fill text-red-400 text-lg mr-2"></i>Persistence disabled. Alarms cannot be set or saved.</div>';
+                
+                addAlarmBtn.disabled = true; // Disable the button
+                addAlarmBtn.textContent = 'Persistence Disabled (No Config)';
+                addAlarmBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                return;
+            }
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // Sign in with custom token if available, otherwise sign in anonymously
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                // Listen for Auth State Changes
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                        console.log(`User signed in: ${userId}`);
+                        // Start listening to alarms once authenticated
+                        listenForAlarms();
+                        // Display the userId for easy access (MANDATORY for multi-user apps)
+                        document.getElementById('main-container').insertAdjacentHTML('beforeend',
+                            `<p class="text-xs text-center text-gray-500 mt-4 break-words">User ID: ${userId}</p>`
+                        );
+                        // Re-enable button and correct text if it was disabled
+                        addAlarmBtn.disabled = false;
+                        addAlarmBtn.textContent = 'Set New Alarm';
+                        addAlarmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                        addAlarmBtn.innerHTML = '<i class="ph-alarm ph-bold mr-2"></i> Set New Alarm';
+                    } else {
+                        isAuthReady = true; // Still ready, just unauthenticated/anonymous
+                        console.log('User signed out or anonymous.');
+                        loadingMsg.innerHTML = '<div class="p-4 bg-yellow-800/30 border border-yellow-500 rounded-lg text-sm flex items-center justify-center"><i class="ph-info ph-fill text-yellow-400 text-lg mr-2"></i>Sign in state unknown. Alarms cannot be loaded.</div>';
+                    }
+                });
+
+            } catch (error) {
+                console.error("Firebase initialization or authentication failed:", error);
+                // Handle initialization failure gracefully
+                isAuthReady = true;
+                loadingMsg.innerHTML = '<div class="p-4 bg-red-800/30 border border-red-500 rounded-lg text-sm flex items-center justify-center"><i class="ph-bug ph-fill text-red-400 text-lg mr-2"></i>Error: Firebase failed to initialize.</div>';
+                addAlarmBtn.disabled = true;
+                addAlarmBtn.textContent = 'Initialization Failed';
+                addAlarmBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        // --- FIRESTORE OPERATIONS ---
+
+        const getAlarmsCollectionRef = () => {
+            if (!db || !userId) {
+                throw new Error("Database or User ID is not ready.");
+            }
+            // Private data storage path: /artifacts/{appId}/users/{userId}/alarms
+            return collection(db, `artifacts/${appId}/users/${userId}/alarms`);
+        };
+
+        function listenForAlarms() {
+            try {
+                const q = query(getAlarmsCollectionRef());
+                onSnapshot(q, (snapshot) => {
+                    alarms = snapshot.docs.map(doc => ({
+                        id: doc.id,
+                        ...doc.data(),
+                        // Ensure 'time' is stored as a string "HH:MM"
+                    })).sort((a, b) => a.time.localeCompare(b.time)); // Sort by time string
+                    renderAlarms();
+                }, (error) => {
+                    console.error("Error listening to alarms:", error);
+                    loadingMsg.innerHTML = '<div class="p-4 bg-red-800/30 border border-red-500 rounded-lg text-sm flex items-center justify-center"><i class="ph-bug ph-fill text-red-400 text-lg mr-2"></i>Error loading alarms. Check console.</div>';
+                });
+            } catch (error) {
+                console.error("Could not set up alarm listener:", error);
+                loadingMsg.innerHTML = '<div class="p-4 bg-yellow-800/30 border border-yellow-500 rounded-lg text-sm flex items-center justify-center"><i class="ph-lock ph-fill text-yellow-400 text-lg mr-2"></i>Authentication required to load alarms.</div>';
+            }
+        }
+
+        async function saveAlarm(time, tone) {
+            if (!isAuthReady || !userId) return console.error("Authentication not ready.");
+
+            try {
+                await addDoc(getAlarmsCollectionRef(), {
+                    time: time, // "HH:MM" format
+                    tone: tone,
+                    enabled: true,
+                    snoozeUntil: null, // UTC timestamp for when snooze expires
+                    createdAt: new Date().toISOString()
+                });
+                console.log("Alarm saved successfully.");
+                alertMessage("Alarm set successfully!", "success");
+            } catch (error) {
+                console.error("Error saving alarm:", error);
+                alertMessage("Failed to save alarm.", "error");
+            }
+        }
+
+        async function toggleAlarm(id, enabled) {
+            if (!isAuthReady || !userId) return;
+
+            try {
+                const alarmDocRef = doc(getAlarmsCollectionRef(), id);
+                await updateDoc(alarmDocRef, {
+                    enabled: enabled,
+                    snoozeUntil: null // Clear snooze if toggling state
+                });
+            } catch (error) {
+                console.error("Error toggling alarm:", error);
+            }
+        }
+
+        async function deleteAlarm(id) {
+            if (!isAuthReady || !userId) return;
+
+            try {
+                const alarmDocRef = doc(getAlarmsCollectionRef(), id);
+                await deleteDoc(alarmDocRef);
+                console.log(`Alarm ${id} deleted.`);
+                alertMessage("Alarm deleted.", "success");
+            } catch (error) {
+                console.error("Error deleting alarm:", error);
+                alertMessage("Failed to delete alarm.", "error");
+            }
+        }
+
+        async function snooze(id) {
+            if (!isAuthReady || !userId) return;
+            const snoozeTime = new Date(Date.now() + 5 * 60 * 1000); // Snooze for 5 minutes
+
+            try {
+                const alarmDocRef = doc(getAlarmsCollectionRef(), id);
+                await updateDoc(alarmDocRef, {
+                    snoozeUntil: snoozeTime.toISOString(),
+                    enabled: true // Ensure it stays enabled
+                });
+            } catch (error) {
+                console.error("Error snoozing alarm:", error);
+            }
+        }
+
+
+        // --- UI RENDERING & LOGIC ---
+
+        function updateTime() {
+            const now = new Date();
+            const timeOptions = { hour: '2-digit', minute: '2-digit', hour12: true };
+            const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+
+            currentTimeDisplay.textContent = now.toLocaleTimeString('en-US', timeOptions);
+            currentDateDisplay.textContent = now.toLocaleDateString('en-US', dateOptions);
+        }
+
+        function formatTime12h(time24h) {
+            const [hours, minutes] = time24h.split(':').map(Number);
+            const period = hours >= 12 ? 'PM' : 'AM';
+            const hours12 = hours % 12 || 12;
+            const minutesPadded = String(minutes).padStart(2, '0');
+            return `${hours12}:${minutesPadded} ${period}`;
+        }
+
+        function renderAlarms() {
+            const list = alarmListContainer;
+            list.innerHTML = ''; // Clear previous content, including the loading message
+
+            if (alarms.length === 0) {
+                // Only show "No alarms set" if we are authenticated/ready
+                if (isAuthReady && db) {
+                    list.innerHTML = '<p class="text-gray-400 text-center py-4">No alarms set yet.</p>';
+                } else if (loadingMsg.innerHTML.includes('disabled')) {
+                    // Re-inject disabled message if it was cleared by the innerHTML = ''
+                    list.innerHTML = loadingMsg.innerHTML;
+                }
+                return;
+            }
+
+            alarms.forEach(alarm => {
+                const isSnoozed = alarm.snoozeUntil && new Date(alarm.snoozeUntil) > new Date();
+                const snoozeText = isSnoozed ? `<span class="text-xs text-yellow-400 ml-2">(Snoozed until ${new Date(alarm.snoozeUntil).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })})</span>` : '';
+                const enabledClass = alarm.enabled ? 'bg-indigo-500' : 'bg-gray-500';
+                const textColor = alarm.enabled ? 'text-white' : 'text-gray-400';
+
+                list.innerHTML += `
+                    <div class="flex items-center justify-between p-3 mb-2 bg-gray-800 rounded-xl shadow-md border border-gray-700">
+                        <div class="flex flex-col">
+                            <span class="text-2xl font-semibold ${textColor}">${formatTime12h(alarm.time)}</span>
+                            <span class="text-sm text-gray-400">Tone: ${alarm.tone} ${snoozeText}</span>
+                        </div>
+                        <div class="flex items-center space-x-3">
+                            <!-- Toggle Button -->
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" data-id="${alarm.id}" class="sr-only peer toggle-checkbox" ${alarm.enabled ? 'checked' : ''}>
+                                <div class="w-11 h-6 ${enabledClass} peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all ${alarm.enabled ? '' : 'bg-gray-500'}"></div>
+                            </label>
+
+                            <!-- Delete Button -->
+                            <button data-id="${alarm.id}" class="text-red-400 hover:text-red-500 delete-btn p-1 rounded-full transition duration-200">
+                                <i class="ph-trash ph-bold text-xl"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            // Re-attach event listeners after rendering
+            attachAlarmEventListeners();
+        }
+
+        function attachAlarmEventListeners() {
+            document.querySelectorAll('.toggle-checkbox').forEach(checkbox => {
+                checkbox.onchange = (e) => {
+                    const id = e.target.dataset.id;
+                    const isEnabled = e.target.checked;
+                    toggleAlarm(id, isEnabled);
+                };
+            });
+
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.onclick = (e) => {
+                    const id = e.currentTarget.dataset.id;
+                    // Simple in-app confirmation (instead of alert/confirm)
+                    if (confirmDelete()) {
+                        deleteAlarm(id);
+                    }
+                };
+            });
+        }
+
+        function confirmDelete() {
+            // A simple programmatic way to block/confirm since we can't use window.confirm()
+            const result = window.prompt("Type 'DELETE' to confirm removing this alarm:");
+            return result === 'DELETE';
+        }
+
+        // --- ALARM CHECKING LOOP ---
+
+        function checkAlarms() {
+            const now = new Date();
+            const currentHour = String(now.getHours()).padStart(2, '0');
+            const currentMinute = String(now.getMinutes()).padStart(2, '0');
+            const currentTimeStr = `${currentHour}:${currentMinute}`;
+
+            for (const alarm of alarms) {
+                if (alarm.enabled && alarm.time === currentTimeStr) {
+                    const snoozeExpired = !alarm.snoozeUntil || new Date(alarm.snoozeUntil) <= now;
+
+                    if (snoozeExpired && ringingAlarmId !== alarm.id) {
+                        // The alarm is due and not currently ringing
+                        ringAlarm(alarm);
+                    }
+                }
+            }
+        }
+
+        let audioContext;
+        let oscillator;
+        let gainNode;
+
+        function startTone(toneType) {
+            // Stop any previous sound
+            stopTone();
+
+            // Web Audio API implementation to create a tone
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+
+            oscillator = audioContext.createOscillator();
+            gainNode = audioContext.createGain();
+
+            // Set volume to prevent startling users (it's in an iframe)
+            gainNode.gain.setValueAtTime(0.01, audioContext.currentTime);
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+
+            let frequency = 440; // A4
+            let type = 'sine';
+
+            if (toneType === 'chime') {
+                frequency = 523.25; // C5
+                type = 'triangle';
+            } else if (toneType === 'bell') {
+                frequency = 659.25; // E5
+                type = 'square';
+            }
+
+            oscillator.type = type;
+            oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+
+            // Simple volume ramp up
+            gainNode.gain.linearRampToValueAtTime(0.1, audioContext.currentTime + 1);
+
+            oscillator.start();
+        }
+
+        function stopTone() {
+            if (oscillator) {
+                // Fade out before stopping to avoid clicks
+                gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.5);
+                oscillator.stop(audioContext.currentTime + 0.5);
+                oscillator = null;
+            }
+        }
+
+        function ringAlarm(alarm) {
+            ringingAlarmId = alarm.id;
+            console.log(`Alarm ringing for ID: ${alarm.id}`);
+
+            // 1. Play Tone
+            startTone(alarm.tone);
+
+            // 2. Show Modal
+            ringingTimeDisplay.textContent = formatTime12h(alarm.time);
+            ringingModal.classList.remove('hidden');
+
+            // 3. Prevent repeated ringing within the same minute
+            // This local toggle is crucial for the checkAlarms loop, it is NOT stored in Firestore.
+            const index = alarms.findIndex(a => a.id === alarm.id);
+            if (index !== -1) {
+                 alarms[index].enabled = false;
+                 // Re-render to show it's "off" visually, though Firestore still says it's on for snooze logic
+                 renderAlarms();
+            }
+        }
+
+        function dismissAlarm() {
+            if (ringingAlarmId) {
+                // Stop the tone
+                stopTone();
+                // Hide the modal
+                ringingModal.classList.add('hidden');
+
+                // Update the alarm status in Firestore to disabled
+                // This will trigger the onSnapshot listener and update the local alarms array.
+                toggleAlarm(ringingAlarmId, false);
+                ringingAlarmId = null;
+            }
+        }
+
+        function handleSnooze() {
+            if (ringingAlarmId) {
+                // Stop the tone
+                stopTone();
+                // Hide the modal
+                ringingModal.classList.add('hidden');
+
+                // Snooze the alarm (updates Firestore, setting snoozeUntil)
+                snooze(ringingAlarmId);
+                ringingAlarmId = null;
+                console.log('Alarm snoozed for 5 minutes.');
+            }
+        }
+
+        // --- EVENT HANDLERS ---
+
+        addAlarmBtn.onclick = () => {
+            setAlarmModal.classList.remove('hidden');
+        };
+
+        cancelSetAlarmBtn.onclick = () => {
+            setAlarmModal.classList.add('hidden');
+        };
+
+        saveAlarmBtn.onclick = () => {
+            const time = alarmTimeInput.value;
+            const tone = alarmToneSelect.value;
+
+            if (time) {
+                saveAlarm(time, tone);
+                setAlarmModal.classList.add('hidden');
+            } else {
+                // Use a custom message box instead of alert()
+                alertMessage("Please select a valid time for the alarm.", "error");
+            }
+        };
+
+        snoozeBtn.onclick = handleSnooze;
+        dismissBtn.onclick = dismissAlarm;
+
+        function alertMessage(message, type) {
+            // A simple in-app visual message box implementation
+            const container = document.getElementById('main-container');
+            let messageBox = document.getElementById('alert-message-box');
+            
+            // Check if the container is defined before trying to append
+            if (!container) return;
+
+            if (!messageBox) {
+                messageBox = document.createElement('div');
+                messageBox.id = 'alert-message-box';
+                messageBox.className = 'fixed top-4 right-4 p-4 rounded-xl shadow-lg transition-transform duration-300 transform translate-x-full z-50';
+                document.body.appendChild(messageBox); // Append to body to ensure it's on top
+            }
+
+            messageBox.textContent = message;
+            // Ensure the Z-index is high for visibility
+            messageBox.className = `fixed top-4 right-4 p-4 rounded-xl shadow-lg transition-transform duration-300 transform translate-x-0 z-50 ${type === 'error' ? 'bg-red-500 text-white' : 'bg-green-500 text-white'}`;
+
+            setTimeout(() => {
+                messageBox.classList.add('translate-x-full');
+            }, 3000);
+        }
+
+        // --- APPLICATION START ---
+
+        // 1. Initialize Firebase and start listening for alarms
+        await initializeFirebase();
+
+        // 2. Start the clock and alarm checker loops
+        setInterval(updateTime, 1000); // Update time every second
+        setInterval(checkAlarms, 10000); // Check alarms every 10 seconds
+
+        // Initial time display update
+        updateTime();
+    </script>
+</body>
+</html>
